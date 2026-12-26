@@ -1,0 +1,74 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Lelap: Suara Pengantar Tidur</title>
+<meta name="claude:search" content="Lelap adalah aplikasi suara pengantar tidur. Pilih suasana seperti laut, camp, atau hutan, atur volume tiap suara, buat racikan sendiri, dan pasang timer tidur.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#101a33"><link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#101a33;--card:#1c2a4a;--ink:#eef0ff;--dim:#9aa6c8;--moon:#ffd89a;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{background:var(--bg);color:var(--ink);font:16px Nunito,system-ui,sans-serif}
+main{height:100%;min-height:520px;max-width:560px;margin:auto;display:flex;flex-direction:column;align-items:center;padding:16px;gap:12px}
+header,.row{display:flex;justify-content:space-between;align-items:center;width:100%}
+button{font:inherit;color:inherit;background:var(--card);border:0;border-radius:999px;min-width:48px;height:48px;padding:0 16px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--moon)}
+.stage{flex:1;min-height:0;display:flex;align-items:center;gap:8px;width:100%}
+#art{flex:1;height:100%;max-height:600px;border-radius:28px;overflow:hidden;touch-action:pan-y}#art svg{width:100%;height:100%;display:block}
+.nav{min-width:40px;padding:0}h1{font:500 30px Fraunces,serif;margin:0;text-align:center}p{margin:0;color:var(--dim);text-align:center}
+.row{justify-content:center;gap:28px}.row button{width:64px;height:64px;font-size:24px}#play{width:84px;height:84px;background:var(--moon);color:var(--bg);font-size:30px}
+dialog{background:var(--card);color:var(--ink);border:0;border-radius:24px;width:min(440px,94vw);max-height:80vh;padding:20px}dialog::backdrop{background:#0009}
+h2{font:500 22px Fraunces,serif;margin:0 0 12px}.item{display:flex;gap:10px;align-items:center;margin:10px 0}.item span{flex:1}
+input[type=range]{width:45%;accent-color:var(--moon)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.on{background:var(--moon);color:var(--bg)}
+input[type=text],select{width:100%;font:inherit;padding:10px;border-radius:12px;border:1px solid var(--dim);background:var(--bg);color:var(--ink)}
+.wide{width:100%;margin-top:12px;background:var(--bg)}
+</style></head><body><main>
+<header><button id="menu" aria-label="Menu">☰</button><span id="left"></span><button id="timer" aria-label="Timer tidur">☾</button></header>
+<div class="stage"><button class="nav" id="prev" aria-label="Sebelumnya">‹</button><div id="art"></div><button class="nav" id="next" aria-label="Berikutnya">›</button></div>
+<div><h1 id="name"></h1><p id="cat" aria-live="polite"></p></div>
+<div class="row"><button id="vol" aria-label="Atur volume">🔊</button><button id="play" aria-label="Putar">▶</button><button id="add" aria-label="Tambah suara">＋</button></div>
+</main><dialog id="d"></dialog>
+<script>
+const S={ombak_pelan:'Ombak pelan',angin_laut:'Angin laut',bawah_air:'Bawah air',paus:'Paus',gelembung:'Gelembung',api_unggun:'Api unggun',hujan_di_tenda:'Hujan di tenda',jangkrik:'Jangkrik',serigala_jauh:'Serigala jauh',burung_hantu:'Burung hantu',daun_tertiup_angin:'Daun tertiup angin',aliran_sungai:'Aliran sungai',burung:'Burung',katak:'Katak',hujan_deras:'Hujan deras',petir:'Petir',angin_gunung:'Angin gunung',lonceng:'Lonceng angin',percikan_air:'Gemericik air',hujan_jendela:'Hujan di jendela',perapian:'Perapian',jam:'Detak jam'};
+const P=(n,c,a,m)=>({n,c,a,m});
+const base=[P('Pantai Malam','Laut','sea',{ombak_pelan:.8,angin_laut:.4}),P('Bawah Laut','Laut','deep',{bawah_air:1,paus:.35,gelembung:.2}),P('Api Unggun Hujan','Camp','camp',{api_unggun:.8,hujan_di_tenda:.6}),P('Malam Berbintang','Camp','camp',{api_unggun:.7,jangkrik:.45,serigala_jauh:.25}),P('Hutan Malam','Hutan','wood',{jangkrik:.6,burung_hantu:.45,daun_tertiup_angin:.5}),P('Tepi Sungai','Hutan','river',{aliran_sungai:.7,burung:.45,katak:.3}),P('Badai Jauh','Hujan','rain',{hujan_deras:1,petir:.3}),P('Puncak Sunyi','Pegunungan','peak',{angin_gunung:.7,lonceng:.3}),P('Sawah Malam','Pedesaan','field',{katak:.55,jangkrik:.5,percikan_air:.45}),P('Kamar Hangat','Rumah','room',{hujan_jendela:.65,perapian:.6,jam:.25})];
+const get=(k,d)=>{try{return JSON.parse(localStorage[k])||d}catch(e){return d}},put=(k,v)=>{try{localStorage[k]=JSON.stringify(v)}catch(e){}};
+let mine=get('mine',[]),vols=get('vols2',{}),files=get('files',{}),list,i=0,playing=false,ctx,master,live={},buf={},end=0,mem={};
+const $=id=>document.getElementById(id),d=$('d');
+const all=()=>list=[...base,...mine],cur=()=>list[i],mix=()=>vols[cur().n]||(vols[cur().n]={...cur().m}),label=k=>S[k]||files[k]||'Suara';
+function db(mode,fn){return new Promise((ok,no)=>{const r=indexedDB.open('lelap',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onerror=no;r.onsuccess=()=>{const t=r.result.transaction('f',mode),q=fn(t.objectStore('f'));t.oncomplete=()=>ok(q.result);t.onerror=no}})}
+function load(k){return buf[k]||(buf[k]=(async()=>{const data=S[k]?await(await fetch('audio/'+k+'.mp3')).arrayBuffer():await(mem[k]||await db('readonly',s=>s.get(k))).arrayBuffer();return ctx.decodeAudioData(data)})().catch(e=>{delete buf[k];throw e}))}
+function stop(k){const o=live[k];if(o){o.s.stop();delete live[k]}}
+function sync(){if(!playing){Object.keys(live).forEach(stop);return}
+const m=mix();Object.keys(live).forEach(k=>k in m||stop(k));
+for(const k in m){if(live[k]){live[k].g.gain.value=m[k];continue}
+load(k).then(b=>{if(!playing||live[k]||!(k in mix()))return;const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.loop=true;s.loopStart=.05;s.loopEnd=b.duration-.05;g.gain.value=mix()[k];s.connect(g).connect(master);s.start();live[k]={s,g}}).catch(()=>$('cat').textContent='Gagal memuat '+label(k)+'. Cek koneksi lalu coba lagi.')}}
+function setPlay(v){if(v){if(!ctx){ctx=new(window.AudioContext||webkitAudioContext)();master=ctx.createGain();master.connect(ctx.createDynamicsCompressor()).connect(ctx.destination)}ctx.resume();master.gain.value=.8}playing=v;$('play').textContent=v?'❚❚':'▶';$('play').setAttribute('aria-label',v?'Jeda':'Putar');sync()}
+function art(a){const c={sea:['#26346b','#1d6f8f'],deep:['#0b4a6e','#06182f'],camp:['#1b1d4d','#4a3b6b'],wood:['#12303f','#2f5d55'],river:['#2b4a6f','#d99a7c'],rain:['#2a3148','#5b6580'],peak:['#3b3f7a','#e3a6a1'],field:['#1f2a5c','#5f7f6a'],room:['#3a2a3f','#7a4b45']}[a];
+const R=(n,f)=>Array.from({length:n},(_,k)=>f(k,(k*137)%400,(k*89)%300)).join(''),path=(d,f)=>`<path d="${d}" fill="${f}"/>`,dot=(x,y,r,f)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`;
+const stars=R(30,(k,x,y)=>dot(x,y,1.4,'#fff9')),moon=dot(300,90,34,'#ffd89a'),hill=(y,f)=>path(`M0 ${y}Q100 ${y-60} 200 ${y}T400 ${y-10}V500H0Z`,f),pine=(x,y,h)=>path(`M${x} ${y-h}l${h/3} ${h}h-${h/1.5}z`,'#0d2027'),fire=(x,y)=>path(`M${x} ${y-50}q35 35 0 55q-35-20 0-55`,'#ff9a4d')+dot(x,y-8,10,'#ffd89a');
+const g={sea:stars+moon+R(6,k=>path(`M0 ${300+k*32}q50-18 100 0t100 0t100 0t100 0V500H0Z`,`rgba(12,40,80,${.35+k*.1})`)),
+deep:R(22,(k,x,y)=>dot(x,y+150,2+k%5,'#bfe9ff55'))+path('M80 240q90-90 200-10l60-35-15 55 20 45-65-25q-110 60-200-30','#4f8fb5')+dot(120,232,5,'#06182f'),
+camp:stars+moon+hill(370,'#1a2442')+path('M60 420l80-130 80 130z','#d9765f')+path('M140 420v-70l30 70z','#3a1f2b')+fire(285,415),
+wood:stars+moon+hill(360,'#173a38')+R(14,k=>pine(k*32,430+(k%3)*25,120+(k*47)%90)),
+river:moon+hill(300,'#35606a')+hill(360,'#24464c')+path('M190 320q60 50-30 100t-30 80h150q-60-50 0-100t-60-80','#8fc6d9')+R(6,k=>pine(k<3?k*40+10:k*40+180,420,100)),
+rain:path('M50 120q10-50 70-35q40-50 100-5q70-10 70 45z','#46506b')+path('M200 120l-35 75h30l-20 70 70-95h-32l20-50z','#ffd89a')+R(45,(k,x,y)=>`<path d="M${x} ${y+170}l-8 22" stroke="#cfe0ff88" stroke-width="2"/>`)+hill(440,'#1d2338'),
+peak:moon+path('M0 420L120 180l90 150 70-110 120 200v80H0z','#4a4a7d')+path('M87 246l33-66 37 62-37-14z','#fff')+hill(440,'#2a2b55'),
+field:stars+moon+hill(300,'#2c4a55')+R(8,k=>path(`M0 ${320+k*25}h400v14H0z`,k%2?'#4f7d55':'#315c4a')),
+room:'<rect x="90" y="60" width="220" height="200" rx="110" fill="#1f2d55"/>'+R(25,(k,x,y)=>`<path d="M${110+x*.45} ${90+y*.45}l-5 16" stroke="#cfe0ff99"/>`)+'<path d="M200 60v200M90 170h220" stroke="#d8a47f" stroke-width="8"/><rect x="100" y="320" width="200" height="180" fill="#4a2a2c"/><rect x="135" y="355" width="130" height="100" rx="30" fill="#180f14"/>'+fire(200,440)}[a];
+return `<svg viewBox="0 0 400 500" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Ilustrasi suasana"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="${c[0]}"/><stop offset="1" stop-color="${c[1]}"/></linearGradient></defs><rect width="400" height="500" fill="url(#s)"/>${g}</svg>`}
+function show(n){all();i=(n+list.length)%list.length;$('art').innerHTML=art(cur().a);$('name').textContent=cur().n;$('cat').textContent=cur().c+', '+(i+1)+' dari '+list.length;sync()}
+const el=(t,txt,fn,cls)=>{const e=document.createElement(t);e.textContent=txt||'';if(fn)e.onclick=fn;if(cls)e.className=cls;return e};
+function open(title){d.innerHTML='';d.append(el('h2',title));setTimeout(()=>{d.append(el('button','Tutup',()=>d.close(),'wide'));d.open||d.showModal()})}
+function volume(){open('Volume suara');const m=mix();for(const k in m){const r=el('div','',0,'item'),s=el('input');s.type='range';s.max=1;s.step=.01;s.value=m[k];s.setAttribute('aria-label',label(k));s.oninput=()=>{m[k]=+s.value;put('vols2',vols);if(live[k])live[k].g.gain.value=m[k]};r.append(el('span',label(k)),s,el('button','✕',()=>{delete m[k];put('vols2',vols);sync();volume()}));d.append(r)}
+if(!Object.keys(m).length)d.append(el('p','Belum ada suara. Tekan ＋ untuk menambah.'))}
+function picker(){open('Tambah suara');const m=mix(),g=el('div','',0,'grid');for(const k of [...Object.keys(S),...Object.keys(files)])g.append(el('button',label(k),e=>{if(k in m)delete m[k];else m[k]=.5;put('vols2',vols);e.target.classList.toggle('on');setPlay(true)},k in m?'on':''));
+const f=el('input');f.type='file';f.accept='audio/*';f.hidden=true;f.onchange=async()=>{const x=f.files[0];if(!x)return;const k='u'+Date.now();mem[k]=x;try{await db('readwrite',s=>s.put(x,k));files[k]=x.name;put('files',files)}catch(e){files[k]=x.name+' (sementara)'}m[k]=.5;put('vols2',vols);setPlay(true);picker()};
+d.append(g,el('button','Impor dari HP',()=>f.click(),'wide'),f,el('p','Pastikan kamu berhak memakai file itu.'),el('button','Simpan sebagai suasana baru',create,'wide'))}
+function create(){const from={...mix()};open('Suasana baru');const n=el('input');n.type='text';n.placeholder='Nama suasana';n.maxLength=30;const s=el('select');s.setAttribute('aria-label','Gambar');[['sea','Laut'],['camp','Camp'],['wood','Hutan'],['rain','Hujan'],['peak','Gunung'],['room','Kamar']].forEach(o=>s.add(new Option('Gambar: '+o[1],o[0])));
+d.append(n,el('p','Suara yang sedang aktif ikut disimpan.'),s,el('button','Simpan',()=>{const v=n.value.trim();if(!v||list.some(p=>p.n===v)){n.value='';n.placeholder='Isi nama yang belum dipakai';return}mine.push(P(v,'Buatanku',s.value,from));put('mine',mine);d.close();show(base.length+mine.length-1)},'wide'))}
+$('menu').onclick=()=>{open('Suasana');d.append(el('button','＋ Buat suasana',create,'wide on'));list.forEach((p,n)=>{const r=el('div','',0,'item');r.append(el('button',p.n,()=>{d.close();show(n)},'wide'));if(n>=base.length)r.append(el('button','Hapus',e=>{if(e.target.textContent==='Hapus'){e.target.textContent='Yakin?';return}mine.splice(n-base.length,1);delete vols[p.n];put('mine',mine);put('vols2',vols);d.close();show(0)}));d.append(r)})};
+$('timer').onclick=()=>{open('Timer tidur');const g=el('div','',0,'grid');g.append(el('button','Tanpa batas',()=>{end=0;d.close()}));for(let m=10;m<=180;m+=10)g.append(el('button',m+' menit',()=>{end=Date.now()+m*6e4;setPlay(true);d.close()}));d.append(g)};
+setInterval(()=>{if(!end){$('left').textContent='';return}const s=Math.max(0,Math.ceil((end-Date.now())/1000));$('left').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');if(s<=20&&master)master.gain.value=.8*s/20;if(!s){end=0;setPlay(false)}},500);
+$('prev').onclick=()=>show(i-1);$('next').onclick=()=>show(i+1);$('play').onclick=()=>setPlay(!playing);$('vol').onclick=volume;$('add').onclick=picker;
+let x0;$('art').onpointerdown=e=>x0=e.clientX;$('art').onpointerup=e=>{const dx=e.clientX-x0;if(Math.abs(dx)>40)show(i+(dx<0?1:-1))};
+show(0);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
